@@ -19,7 +19,8 @@
     "backend/**/*.ts",
     "shared/**/*.ts",
     "frontend/src/**/*.ts",
-    "frontend/src/**/*.tsx"
+    "frontend/src/**/*.tsx",
+    "frontend/vite.config.ts"
   ],
   "exclude": [
     "node_modules",
