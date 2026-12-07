@@ -129,3 +129,49 @@ test('regions and services come only from the usage file; periods come from the 
   assert.deepEqual(other.options, [{ region: 'xx-test-1', service: 'alpha' }]);
   assert.equal(other.panels[0].region, 'xx-test-1');
 });
+
+test('invalid rows are skipped and reported, and never crash or corrupt totals', () => {
+  const ok = { date: '2026-10-30', region: 'r1', service: 'a', requests: 10, errors: 1, cost_usd: 1, p95_ms: 1 };
+  const data = prepare([
+    ok,
+    { ...ok, service: undefined },
+    { ...ok, service: 42 },
+    { ...ok, region: '  ' },
+    { ...ok, service: 'b', date: 'zzzz' },
+    { ...ok, service: 'b', date: '2026-02-31' },
+    { ...ok, service: 'b', requests: '10' },
+    { ...ok, service: 'b', errors: -1 },
+    { ...ok, service: 'b', errors: 11 },
+    null,
+    { ...ok, service: 'c', cost_usd: 'free' },
+  ]);
+  assert.deepEqual(
+    data.rejected.map((r) => r.row + ' ' + r.reason),
+    [
+      '2 Missing service',
+      '3 Missing service',
+      '4 Missing region',
+      '5 Invalid date',
+      '6 Invalid date',
+      '7 Invalid requests',
+      '8 Invalid errors',
+      '9 More errors than requests',
+      '10 Row is not an object',
+    ],
+  );
+  const result = dashboard(data, { overviewRange: '1d' });
+  assert.equal(result.last, '2026-10-30');
+  assert.equal(result.panels[0].requests, 20);
+  assert.equal(result.panels[0].cost, 1);
+  assert.deepEqual(result.issues, [
+    { date: '2026-10-30', region: 'r1', service: 'c', reason: 'Unverified cost' },
+  ]);
+  assert.equal(result.rejected.length, 9);
+  assert.equal(dashboard(prepare([ok, ok]), { overviewRange: '1d' }).issues.length, 0);
+  assert.throws(() => prepare({}), /JSON array/);
+  assert.throws(() => prepare([null]), /no valid rows/);
+});
+
+test('the real usage file has no invalid rows', () => {
+  assert.deepEqual(data.rejected, []);
+});

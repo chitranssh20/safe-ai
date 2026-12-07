@@ -28,6 +28,13 @@ export interface UsageRecord extends ServiceRegion {
   p95_ms: number | null;
 }
 
+/** A row of the usage file that failed validation and was skipped. */
+export interface RejectedRow {
+  /** 1-based position of the row in the usage file. */
+  row: number;
+  reason: string;
+}
+
 export type IssueReason = 'Missing record' | 'Conflicting records' | 'Unverified cost';
 
 export interface Issue extends ServiceRegion {
@@ -104,4 +111,5 @@ export interface DashboardResponse {
   highlightWindow: DateRange;
   highlights: Highlight[];
   highlightIssues: Issue[];
+  rejected: RejectedRow[];
 }

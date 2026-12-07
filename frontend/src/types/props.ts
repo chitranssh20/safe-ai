@@ -8,6 +8,7 @@ import type {
   PeriodId,
   PeriodOption,
   RegionPanel,
+  RejectedRow,
   ServiceRegion,
   ThresholdRules,
   Thresholds,
@@ -60,6 +61,10 @@ export interface ThresholdsFormProps {
 
 export interface IssuesListProps {
   items: Issue[];
+}
+
+export interface RejectedRowsProps {
+  rows: RejectedRow[];
 }
 
 // ---- highlights ----

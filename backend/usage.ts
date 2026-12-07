@@ -9,6 +9,7 @@ import type {
   Issue,
   IssueReason,
   RegionPanel,
+  RejectedRow,
   ServiceRegion,
   ThresholdRules,
   UsageRecord,
@@ -29,33 +30,75 @@ const validDate = (value: unknown): value is string =>
   Number.isFinite(Date.parse(value)) &&
   shift(value, 0) === value;
 
-export function prepare(raw: UsageRecord[]) {
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+/**
+ * Checks the shape of one row of the usage file. Returns a clean record,
+ * or the reason why the row cannot be used.
+ * A cost that is not a number is kept as NaN: the row still counts for
+ * requests and errors, and the cost is reported as "Unverified cost".
+ */
+export function parseRecord(value: unknown): UsageRecord | string {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'Row is not an object';
+  const r = value as Record<string, unknown>;
+  const service = text(r.service).toLowerCase();
+  const region = text(r.region);
+  if (!service) return 'Missing service';
+  if (!region) return 'Missing region';
+  if (!validDate(r.date)) return 'Invalid date';
+  if (!isCount(r.requests)) return 'Invalid requests';
+  if (!isCount(r.errors)) return 'Invalid errors';
+  if (r.errors > r.requests) return 'More errors than requests';
+  return {
+    date: r.date,
+    service,
+    region,
+    requests: r.requests,
+    errors: r.errors,
+    cost_usd: typeof r.cost_usd === 'number' ? r.cost_usd : NaN,
+    p95_ms: typeof r.p95_ms === 'number' ? r.p95_ms : null,
+  };
+}
+
+export function prepare(raw: unknown) {
+  if (!Array.isArray(raw)) throw Error('The usage file must contain a JSON array of rows.');
   const rows = new Map<string, UsageRecord>(),
     conflicts = new Set<string>(),
-    pairs = new Map<string, ServiceRegion>();
-  for (const record of raw) {
-    const row = { ...record, service: record.service.trim().toLowerCase() };
+    pairs = new Map<string, ServiceRegion>(),
+    rejected: RejectedRow[] = [],
+    dates = new Set<string>();
+  raw.forEach((value, index) => {
+    const row = parseRecord(value);
+    if (typeof row === 'string') {
+      rejected.push({ row: index + 1, reason: row });
+      return;
+    }
     const id = key(row.date, row.region, row.service);
+    dates.add(row.date);
     pairs.set(key('', row.region, row.service), { region: row.region, service: row.service });
     const previous = rows.get(id);
     if (
       previous &&
       (['requests', 'errors', 'cost_usd', 'p95_ms'] as const).some(
-        (field) => previous[field] !== row[field],
+        (field) => !Object.is(previous[field], row[field]),
       )
     ) {
       conflicts.add(id);
     }
     rows.set(id, row);
-  }
+  });
+  if (!dates.size) throw Error('The usage file has no valid rows.');
   for (const id of conflicts) rows.delete(id);
-  const dates = unique(raw.map((row) => row.date));
+  const sorted = [...dates].sort();
   return {
     rows,
     conflicts,
+    rejected,
     pairs: [...pairs.values()],
-    first: dates[0],
-    last: dates[dates.length - 1],
+    first: sorted[0],
+    last: sorted[sorted.length - 1],
   };
 }
 
@@ -294,5 +337,6 @@ export function dashboard(data: UsageData, query: Record<string, unknown>): Dash
     defaultRules: rules,
     panels,
     issues,
+    rejected: data.rejected,
   };
 }
