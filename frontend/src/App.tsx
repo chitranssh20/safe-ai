@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { HighlightsSection } from './components/highlights/HighlightsSection.tsx';
 import { Header } from './components/common/Header.tsx';
+import { RejectedRows } from './components/common/RejectedRows.tsx';
 import { OverviewSection } from './components/overview/OverviewSection.tsx';
 import { useDashboard } from './hooks/useDashboard.ts';
 import type { Highlight } from './types/dashboard.ts';
@@ -48,6 +49,7 @@ export function App() {
           <h1>{error ? 'Dashboard unavailable' : 'Loading dashboard…'}</h1>
         ) : (
           <>
+            <RejectedRows rows={data.rejected} />
             <HighlightsSection
               key={'highlights-' + resetKey}
               data={data}

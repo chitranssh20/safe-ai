@@ -6,6 +6,7 @@ import { dashboard, prepare } from './usage.ts';
 
 // Regions, services and dates all come from the usage file. Nothing else lists them.
 const data = prepare(JSON.parse(await readFile(config.files.usage, 'utf8')));
+for (const { row, reason } of data.rejected) console.warn(`Skipped row ${row} of the usage file: ${reason}`);
 
 const app = express();
 app.get('/api/usage', (req, res) => {
