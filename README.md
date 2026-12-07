@@ -54,6 +54,7 @@ make PORT=8080
 | 2 rows for the same day, region and service have different values. | It removes both rows and shows "Conflicting records". |
 | A day has no row for a service. | It shows "Missing record". |
 | A cost is less than 0. | It does not use the cost and shows "Unverified cost". |
+| A row has no service or region, a date that does not exist, or requests or errors that are not numbers of 0 or more. | It skips the row. The page and the server log show the row number and the reason. |
 
 ## Project structure
 
