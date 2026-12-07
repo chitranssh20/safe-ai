@@ -1,36 +1,23 @@
-interface ServiceRegion {
-  service: string;
-  region: string;
-}
-interface UsageRecord extends ServiceRegion {
-  date: string;
-  requests: number;
-  errors: number;
-  cost_usd: number;
-  p95_ms: number | null;
-}
-interface DateRange {
-  from: string;
-  to: string;
-}
-export interface Issue extends ServiceRegion {
-  date: string;
-  reason: string;
-}
-export interface Highlight extends ServiceRegion {
-  type: 'error' | 'cost';
-  date: string;
-  value: number;
-  threshold: number;
-  days: number;
-}
-export type ThresholdRules = typeof rules;
+import { config } from './config.ts';
+import type {
+  CostBreach,
+  DailyPoint,
+  DashboardResponse,
+  DateRange,
+  ErrorBreach,
+  Highlight,
+  Issue,
+  IssueReason,
+  RegionPanel,
+  ServiceRegion,
+  ThresholdRules,
+  UsageRecord,
+} from '../shared/types.ts';
+
 type UsageData = ReturnType<typeof prepare>;
-export type DashboardResponse = ReturnType<typeof dashboard>;
-export type RegionPanel = DashboardResponse['panels'][number];
 
 const DAY = 86400000;
-export const rules = { errorPercent: 1, costIncreasePercent: 25, baselineDays: 7 };
+const rules = config.thresholds;
 const shift = (date: string, days: number) =>
   new Date(Date.parse(date) + days * DAY).toISOString().slice(0, 10);
 const key = (date: string, region: string, service: string) => [date, region, service].join('|');
@@ -63,29 +50,34 @@ export function prepare(raw: UsageRecord[]) {
   }
   for (const id of conflicts) rows.delete(id);
   const dates = unique(raw.map((row) => row.date));
-  return { rows, conflicts, pairs: [...pairs.values()], first: dates[0], last: dates[dates.length - 1] };
+  return {
+    rows,
+    conflicts,
+    pairs: [...pairs.values()],
+    first: dates[0],
+    last: dates[dates.length - 1],
+  };
 }
 
 function dateWindow(last: string, preset: unknown, from: unknown, to: unknown): DateRange {
-  const days: Record<string, number> = { '1d': 1, '3d': 3, '7d': 7, '30d': 30 };
-  if (typeof preset === 'string' && Object.hasOwn(days, preset))
-    return { from: shift(last, 1 - days[preset]), to: last };
-  if (preset === '1m') {
+  const period = config.periods.find((p) => p.id === preset);
+  if (period?.days) return { from: shift(last, 1 - period.days), to: last };
+  if (period?.id === '1m') {
     const end = new Date(last);
     const previousMonth = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 0));
     previousMonth.setUTCDate(Math.min(end.getUTCDate(), previousMonth.getUTCDate()));
     return { from: shift(previousMonth.toISOString().slice(0, 10), 1), to: last };
   }
   if (
-    preset === 'custom' &&
+    period?.id === 'custom' &&
     validDate(from) &&
     validDate(to) &&
     from <= to &&
-    Date.parse(to) - Date.parse(from) < 366 * DAY
+    Date.parse(to) - Date.parse(from) < config.maxRangeDays * DAY
   ) {
     return { from, to };
   }
-  throw Error('Choose a valid date range of up to 366 days.');
+  throw Error('Choose a valid date range of up to ' + config.maxRangeDays + ' days.');
 }
 
 function readThreshold(input: unknown, fallback: number, max: number, label: string) {
@@ -129,7 +121,7 @@ function findHighlights(
   function breach(type: Highlight['type'], row: UsageRecord, value: number, threshold: number) {
     const id = key(type, row.region, row.service);
     const previous = highlights.get(id);
-    const event = {
+    const event: Highlight = {
       type,
       service: row.service,
       region: row.region,
@@ -171,7 +163,7 @@ function findHighlights(
   };
 }
 
-export function dashboard(data: UsageData, query: Record<string, unknown>) {
+export function dashboard(data: UsageData, query: Record<string, unknown>): DashboardResponse {
   const { service, region } = query;
   const services = unique(data.pairs.map((p) => p.service));
   const regions = unique(data.pairs.map((p) => p.region));
@@ -183,7 +175,7 @@ export function dashboard(data: UsageData, query: Record<string, unknown>) {
   const customOverview = query.from !== undefined || query.to !== undefined;
   const { from, to } = dateWindow(
     data.last,
-    customOverview ? 'custom' : (query.overviewRange ?? '7d'),
+    customOverview ? 'custom' : (query.overviewRange ?? config.defaultPeriods.overview),
     query.from,
     query.to,
   );
@@ -218,11 +210,11 @@ export function dashboard(data: UsageData, query: Record<string, unknown>) {
     (p) => (!region || p.region === region) && (!service || p.service === service),
   );
   const issues: Issue[] = [];
-  const panels = unique(pairs.map((p) => p.region)).map((regionId) => {
+  const panels = unique(pairs.map((p) => p.region)).map((regionId): RegionPanel => {
     const members = pairs.filter((p) => p.region === regionId);
-    const daily = dates.map((date) => {
-      const errorBreaches = [],
-        costBreaches = [];
+    const daily = dates.map((date): DailyPoint => {
+      const errorBreaches: ErrorBreach[] = [],
+        costBreaches: CostBreach[] = [];
       let requests = 0,
         errors = 0,
         cents = 0,
@@ -231,7 +223,7 @@ export function dashboard(data: UsageData, query: Record<string, unknown>) {
       for (const { service: name } of members) {
         const id = key(date, regionId, name),
           row = data.rows.get(id);
-        const issue = (reason: string) => issues.push({ date, region: regionId, service: name, reason });
+        const issue = (reason: IssueReason) => issues.push({ date, region: regionId, service: name, reason });
         if (!row) {
           issue(data.conflicts.has(id) ? 'Conflicting records' : 'Missing record');
           continue;
@@ -283,7 +275,7 @@ export function dashboard(data: UsageData, query: Record<string, unknown>) {
   });
   const window = dateWindow(
     data.last,
-    query.highlightRange ?? '1d',
+    query.highlightRange ?? config.defaultPeriods.highlights,
     query.highlightFrom,
     query.highlightTo,
   );
@@ -295,6 +287,8 @@ export function dashboard(data: UsageData, query: Record<string, unknown>) {
     first: data.first,
     last: data.last,
     options: data.pairs,
+    periods: config.periods.map(({ id, label }) => ({ id, label })),
+    defaultPeriods: config.defaultPeriods,
     rules: activeRules,
     overviewRules,
     defaultRules: rules,

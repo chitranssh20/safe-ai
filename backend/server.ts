@@ -1,12 +1,13 @@
 import express from 'express';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { config } from './config.ts';
 import { dashboard, prepare } from './usage.ts';
 
-const source = new URL('./data/services.json', import.meta.url);
-const data = prepare(JSON.parse(await readFile(source, 'utf8')));
+// Regions, services and dates all come from the usage file. Nothing else lists them.
+const data = prepare(JSON.parse(await readFile(config.files.usage, 'utf8')));
+
 const app = express();
-app.disable('x-powered-by');
 app.get('/api/usage', (req, res) => {
   try {
     res.json(dashboard(data, req.query));
@@ -16,9 +17,10 @@ app.get('/api/usage', (req, res) => {
       .json({ error: error instanceof Error ? error.message : 'Invalid dashboard request.' });
   }
 });
-app.use(express.static(fileURLToPath(new URL('../frontend/dist/', import.meta.url))));
-const port = Number(process.env.PORT || 4173);
-app.listen(port, '127.0.0.1', (error) => {
+app.use(express.static(fileURLToPath(config.files.frontend)));
+
+const { host, port } = config.server;
+app.listen(port, host, (error) => {
   if (error) throw error;
-  console.log('Dashboard running at http://127.0.0.1:' + port);
+  console.log('Dashboard running at http://' + host + ':' + port);
 });

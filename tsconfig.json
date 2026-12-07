@@ -17,7 +17,9 @@
   },
   "include": [
     "backend/**/*.ts",
-    "frontend/**/*.tsx"
+    "shared/**/*.ts",
+    "frontend/src/**/*.ts",
+    "frontend/src/**/*.tsx"
   ],
   "exclude": [
     "node_modules",

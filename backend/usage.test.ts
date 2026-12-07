@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { config } from './config.ts';
 import { dashboard, prepare } from './usage.ts';
-const data = prepare(JSON.parse(readFileSync(new URL('./data/services.json', import.meta.url), 'utf8')));
+const data = prepare(JSON.parse(readFileSync(config.files.usage, 'utf8')));
 test('latest week for Search has weighted error rate and a latest-day highlight', () => {
   const result = dashboard(data, { service: 'search' });
   assert.equal(result.from, '2026-10-24');
@@ -110,4 +111,21 @@ test('a service breach marks a chart day even if its traffic-weighted rate is be
   const panel = dashboard(sample, { overviewRange: '1d' }).panels[0];
   assert.ok(panel.errorRate !== null && panel.errorRate < 1);
   assert.deepEqual(panel.daily[0].errorBreaches, [{ service: 'small', errorRate: 10 }]);
+});
+
+test('regions and services come only from the usage file; periods come from the API', () => {
+  const result = dashboard(data, {});
+  assert.deepEqual(
+    [...new Set(result.options.map((o) => o.region))].sort(),
+    ['ap-south-1', 'ap-southeast-1', 'eu-west-1', 'us-east-1'],
+  );
+  assert.equal(new Set(result.options.map((o) => o.service)).size, 8);
+  assert.deepEqual(
+    result.periods.map((p) => p.id),
+    config.periods.map((p) => p.id),
+  );
+  const row = { date: '2026-10-30', requests: 1, errors: 0, cost_usd: 1, p95_ms: 1 };
+  const other = dashboard(prepare([{ ...row, region: 'xx-test-1', service: 'Alpha ' }]), {});
+  assert.deepEqual(other.options, [{ region: 'xx-test-1', service: 'alpha' }]);
+  assert.equal(other.panels[0].region, 'xx-test-1');
 });
